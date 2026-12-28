@@ -35,13 +35,13 @@ from .const import (
     CONF_TEXT_VERBOSITY,
     DEFAULT_MODEL,
     DOMAIN,
-    MODELS,
     RECOMMENDED_AI_TASK_OPTIONS,
     RECOMMENDED_CONVERSATION_OPTIONS,
     RECOMMENDED_REASONING_EFFORT,
     RECOMMENDED_REASONING_SUMMARY,
     RECOMMENDED_TEXT_VERBOSITY,
 )
+from .model_catalog import async_get_models
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -242,6 +242,9 @@ class _BaseCodexSubentryFlow(ConfigSubentryFlow):
             data = {**self._init_data, **user_input}
             return self._finalize_subentry(data)
 
+        models = await async_get_models(
+            self.hass, self.hass.data[DOMAIN][self._get_entry().entry_id]
+        )
         return self.async_show_form(
             step_id="advanced",
             data_schema=vol.Schema(
@@ -249,7 +252,9 @@ class _BaseCodexSubentryFlow(ConfigSubentryFlow):
                     vol.Required(
                         CONF_MODEL,
                         default=options.get(CONF_MODEL, DEFAULT_MODEL),
-                    ): SelectSelector(SelectSelectorConfig(options=list(MODELS))),
+                    ): SelectSelector(
+                        SelectSelectorConfig(options=models, custom_value=True)
+                    ),
                     vol.Required(
                         CONF_REASONING_EFFORT,
                         default=options.get(

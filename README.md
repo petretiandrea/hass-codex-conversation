@@ -60,16 +60,16 @@ After setup, you can change options from **Settings -> Devices & Services -> Ope
 
 | Option | Description | Default |
 | --- | --- | --- |
-| Model | Codex model used for the conversation agent | `gpt-5.1-codex` |
+| Model | Codex model used for the conversation agent | `gpt-6-luna` |
 
 ### Available Models
 
-| Model | Notes |
-| --- | --- |
-| `gpt-5.1-codex` | Balanced speed and reasoning |
-| `gpt-5.2-codex` | More capable reasoning |
-| `gpt-5.3-codex` | Most capable |
-| `gpt-5.1-codex-mini` | Faster and lighter |
+The model list is fetched from the signed-in ChatGPT account when the options form
+opens. Any other model name can be typed in.
+
+When OpenAI retires the configured model, the integration switches to the newest
+model of the same family (for example `gpt-6-luna` to its successor), answers the
+request with it and saves the choice. The change is logged as a warning.
 
 ## How It Works
 

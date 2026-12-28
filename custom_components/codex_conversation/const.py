@@ -5,14 +5,12 @@ from homeassistant.helpers import llm
 
 DOMAIN = "codex_conversation"
 
+# Used only when the catalog of the account cannot be fetched.
 MODELS = [
-    "gpt-5.1-codex",
-    "gpt-5.2-codex",
-    "gpt-5.3-codex",
-    "gpt-5.4-codex",
-    "gpt-5.4-mini",
-    "gpt-5.5-codex",
-    "gpt-5.1-codex-mini",
+    "gpt-6-luna",
+    "gpt-6.1-sol",
+    "gpt-6.2-sol",
+    "gpt-6.1-terra",
 ]
 
 # Options keys
@@ -24,7 +22,7 @@ CONF_REASONING_SUMMARY = "reasoning_summary"
 CONF_TEXT_VERBOSITY = "text_verbosity"
 
 # Defaults
-DEFAULT_MODEL = "gpt-5.4-codex"
+DEFAULT_MODEL = "gpt-6-luna"
 RECOMMENDED_REASONING_EFFORT = "medium"
 RECOMMENDED_REASONING_SUMMARY = "auto"
 RECOMMENDED_TEXT_VERBOSITY = "medium"
