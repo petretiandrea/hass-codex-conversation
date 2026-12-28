@@ -26,7 +26,11 @@ from .const import (
     RECOMMENDED_REASONING_SUMMARY,
     RECOMMENDED_TEXT_VERBOSITY,
 )
-from .conversation import async_run_chat_log
+from .conversation import (
+    async_find_replacement,
+    async_run_chat_log,
+    async_store_model,
+)
 from .oauth import CodexHAAuth
 
 _LOGGER = logging.getLogger(__name__)
@@ -99,10 +103,11 @@ class CodexAITaskEntity(ai_task.AITaskEntity):
         )
         client = CodexClient(auth)
 
-        await async_run_chat_log(
+        model = self._options.get(CONF_MODEL, DEFAULT_MODEL)
+        used_model = await async_run_chat_log(
             chat_log=chat_log,
             client=client,
-            model=self._options.get(CONF_MODEL, DEFAULT_MODEL),
+            model=model,
             entity_id=self.entity_id,
             reasoning_effort=self._options.get(
                 CONF_REASONING_EFFORT, RECOMMENDED_REASONING_EFFORT
@@ -115,7 +120,11 @@ class CodexAITaskEntity(ai_task.AITaskEntity):
             ),
             instructions_suffix=_format_structure_instruction(task),
             max_iterations=100,
+            async_replace_model=lambda retired: async_find_replacement(
+                self.hass, self._oauth_session, retired
+            ),
         )
+        async_store_model(self.hass, self._entry, self._subentry, model, used_model)
 
         if not isinstance(chat_log.content[-1], conversation.AssistantContent):
             raise HomeAssistantError(

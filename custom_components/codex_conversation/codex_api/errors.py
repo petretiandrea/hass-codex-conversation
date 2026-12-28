@@ -19,6 +19,11 @@ class CodexApiError(CodexError):
         self.message = message
         super().__init__(f"API error {status}: {message}")
 
+    @property
+    def is_model_unavailable(self) -> bool:
+        """Return whether the account cannot use the requested model."""
+        return self.status in (400, 404) and "model_not_found" in self.message
+
 
 class CodexContextWindowExceeded(CodexError):
     """Model context limit reached — fatal, do not retry."""

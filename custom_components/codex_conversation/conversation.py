@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 import json
 import logging
 from typing import Literal
@@ -19,7 +19,7 @@ from homeassistant.components.conversation import (
 )
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     config_entry_oauth2_flow,
@@ -55,6 +55,7 @@ from .const import (
     RECOMMENDED_REASONING_SUMMARY,
     RECOMMENDED_TEXT_VERBOSITY,
 )
+from .model_catalog import async_get_models, find_replacement
 from .oauth import CodexHAAuth
 from .transform import (
     async_prepare_files_for_prompt,
@@ -168,7 +169,7 @@ class CodexConversationEntity(ConversationEntity):
             oauth_session=self._oauth_session,
         )
         client = CodexClient(auth)
-        await async_run_chat_log(
+        used_model = await async_run_chat_log(
             chat_log=chat_log,
             client=client,
             model=model,
@@ -183,9 +184,43 @@ class CodexConversationEntity(ConversationEntity):
                 CONF_TEXT_VERBOSITY, RECOMMENDED_TEXT_VERBOSITY
             ),
             error_cls=ConverseError,
+            async_replace_model=lambda retired: async_find_replacement(
+                self.hass, self._oauth_session, retired
+            ),
         )
 
-        return conversation.async_get_result_from_chat_log(user_input, chat_log)
+        result = conversation.async_get_result_from_chat_log(user_input, chat_log)
+        async_store_model(self.hass, self._entry, self._subentry, model, used_model)
+        return result
+
+
+async def async_find_replacement(
+    hass: HomeAssistant,
+    oauth_session: config_entry_oauth2_flow.OAuth2Session,
+    retired: str,
+) -> str | None:
+    """Return the replacement for a model the account can no longer use."""
+    models = await async_get_models(hass, oauth_session)
+    return find_replacement(retired, [model["value"] for model in models])
+
+
+@callback
+def async_store_model(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    subentry: ConfigSubentry,
+    configured: str,
+    used: str,
+) -> None:
+    """Remember the replacement model. Call it last: this reloads the entry."""
+    if used == configured:
+        return
+    title = subentry.title
+    if title == f"Codex ({configured})":
+        title = f"Codex ({used})"
+    hass.config_entries.async_update_subentry(
+        entry, subentry, title=title, data={**subentry.data, CONF_MODEL: used}
+    )
 
 
 async def async_run_chat_log(
@@ -200,8 +235,13 @@ async def async_run_chat_log(
     max_iterations: int = MAX_TOOL_ITERATIONS,
     instructions_suffix: str = "",
     error_cls: type[Exception] = HomeAssistantError,
-) -> None:
-    """Execute a ChatLog against the Codex Responses API."""
+    async_replace_model: Callable[[str], Awaitable[str | None]] | None = None,
+) -> str:
+    """Execute a ChatLog against the Codex Responses API.
+
+    Returns the model that was used. It differs from ``model`` when that one is no
+    longer available and ``async_replace_model`` provided a replacement.
+    """
     tools = [format_tool(t) for t in chat_log.llm_api.tools] if chat_log.llm_api else []
     instructions = extract_instructions(chat_log)
     if instructions_suffix:
@@ -238,11 +278,24 @@ async def async_run_chat_log(
         )
 
         try:
-            async for _ in chat_log.async_add_delta_content_stream(
-                entity_id,
-                _events_to_deltas(client, request),
-            ):
-                pass
+            try:
+                await _async_stream(chat_log, client, request, entity_id)
+            except CodexApiError as err:
+                # Rejected before any output, so the request can be sent again.
+                if (
+                    not err.is_model_unavailable
+                    or async_replace_model is None
+                    or (replacement := await async_replace_model(model)) is None
+                ):
+                    raise
+                _LOGGER.warning(
+                    "Codex model %s is no longer available, using %s instead",
+                    model,
+                    replacement,
+                )
+                model = request.model = replacement
+                async_replace_model = None
+                await _async_stream(chat_log, client, request, entity_id)
         except (
             CodexApiError,
             CodexContextWindowExceeded,
@@ -262,8 +315,20 @@ async def async_run_chat_log(
         if not chat_log.unresponded_tool_results:
             break
 
+    return model
+
 
 # ── Streaming helpers ──────────────────────────────────────────────────────────
+
+
+async def _async_stream(
+    chat_log: ChatLog, client: CodexClient, request: CodexRequest, entity_id: str
+) -> None:
+    """Send a request and add the streamed answer to the chat log."""
+    async for _ in chat_log.async_add_delta_content_stream(
+        entity_id, _events_to_deltas(client, request)
+    ):
+        pass
 
 
 async def _events_to_deltas(

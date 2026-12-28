@@ -7,7 +7,10 @@ Mirrors ``ResponsesApiRequest`` from codex-api/src/endpoint/responses.rs.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import Any
+
+_REASONING_MODEL = re.compile(r"o|gpt-([5-9]|\d{2,})")
 
 
 @dataclass
@@ -24,7 +27,7 @@ class CodexRequest:
 
     Reasoning parameters (``reasoning``, ``text``, ``include``) are only
     included in the serialised body for models that support them
-    (``gpt-5*`` / ``o*`` series).
+    (``gpt-5*`` and newer / ``o*`` series).
     """
 
     model: str
@@ -37,7 +40,7 @@ class CodexRequest:
     tools: list[dict[str, Any]] = field(default_factory=list)
 
     def _is_reasoning_model(self) -> bool:
-        return self.model.startswith(("gpt-5", "o"))
+        return _REASONING_MODEL.match(self.model) is not None
 
     def to_body(self) -> dict[str, Any]:
         """Serialise to the JSON body expected by the Codex endpoint."""
